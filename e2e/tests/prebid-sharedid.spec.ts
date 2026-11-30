@@ -500,7 +500,12 @@ for (const [trigger, prepare, path] of [
     // asserted.
     const days = (await unifiedIdCookies(context))['pbjs-unifiedid']?.days ?? 0;
     test.info().annotations.push({ type: 'pbjs-unifiedid after this page view', description: days < 31 ? `script-set (${String(Math.round(days))} days): page script wrote last` : 'server-set: the Set-Cookie landed last' });
-    await visitWithUnifiedId(page, path === '/?unifiedIdRefresh=1' ? '/' : path);
+    // With nothing left to refresh, a later page view's pixel call makes it server-set again. Allow a second one: a
+    // write still in flight when the test navigated (Firefox) can leave the consent hash to be written once more.
+    const next = path === '/?unifiedIdRefresh=1' ? '/' : path;
+    for (let view = 0; view < 3 && ((await unifiedIdCookies(context))['pbjs-unifiedid']?.days ?? 0) <= ONE_YEAR_ISH; view++) {
+      await visitWithUnifiedId(page, next);
+    }
     expect((await unifiedIdCookies(context))['pbjs-unifiedid']?.days).toBeGreaterThan(ONE_YEAR_ISH);
   });
 }

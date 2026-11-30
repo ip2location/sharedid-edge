@@ -180,7 +180,7 @@ test.describe('beside the GA4 client and Conversion Linker (docs/sgtm.md)', () =
       FPID: (await cookie(context, 'FPID'))?.value,
       FPGCLAW: (await cookie(context, 'FPGCLAW'))?.value,
       _pubcid: (await cookie(context, '_pubcid'))?.value,
-      unifiedId: (await cookie(context, 'pbjs-unifiedid'))?.value
+      'pbjs-unifiedid': (await cookie(context, 'pbjs-unifiedid'))?.value
     };
     expect([...setCookies.sid]).toContain('pbjs-unifiedid');
 
