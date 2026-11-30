@@ -89,10 +89,12 @@ if (siteIps.length === 0) {
 }
 
 // 2. Sync endpoint, as Prebid.js calls pixelUrl on a first visit
+// As a browser sends it: with SID_SKIP_BOTS, a client that names itself as a bot gets no ID.
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const id = randomUUID();
 const syncUrl = `${endpoint.href}/sync?id=${encodeURIComponent(encodeURIComponent(`pubcid:${id}`))}`;
 try {
-  const response = await fetch(syncUrl, { headers: { 'User-Agent': 'sharedid-edge-verify' }, redirect: 'manual' });
+  const response = await fetch(syncUrl, { headers: { 'User-Agent': BROWSER_UA }, redirect: 'manual' });
   check('sync returns 200 image/gif', response.status === 200 && response.headers.get('content-type') === 'image/gif', `${String(response.status)} ${String(response.headers.get('content-type'))}`);
   const cookies = response.headers.getSetCookie().map(parseSetCookie);
   const main = cookies.find(c => c.name === cookieName);
@@ -125,7 +127,7 @@ try {
 
 // 3. JSON endpoint
 try {
-  const response = await fetch(`${endpoint.href}/v1`, { headers: { Cookie: `${cookieName}=${id}` } });
+  const response = await fetch(`${endpoint.href}/v1`, { headers: { Cookie: `${cookieName}=${id}`, 'User-Agent': BROWSER_UA } });
   const body: unknown = await response.json();
   const ok = typeof body === 'object' && body !== null && (body as { v?: unknown }).v === 1;
   check('v1 returns payload version 1', ok, `${String(response.status)} ${JSON.stringify(body).slice(0, 200)}`);
