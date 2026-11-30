@@ -28,7 +28,7 @@ services:
     volumes:
       - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./site:/srv/site:ro
-      # The e2e page's consent (tcf.js), stand-in vendor tag (vendor-uid1.js) and Prebid.js bundle (npm run bundle-prebid).
+      # The e2e page's consent (tcf.js), Unified ID stand-in (tdid.json) and Prebid.js bundle (npm run bundle-prebid).
       - ../site/public:/srv/e2e:ro
       - certs:/etc/nginx/certs:ro
     depends_on:
@@ -52,10 +52,10 @@ services:
       SID_TRUST_PROXY: "true"
       # Every visit reaches the endpoint, as in the other browser tests.
       SID_SYNC_CACHE_SECONDS: "0"
-      # As docs/sgtm.md recommends beside sGTM: reflect keeps non-Google cookies only (uid1, from the e2e page's
-      # stand-in vendor tag), and leaves _ga and _gcl_* to sGTM; clickid writes its own _sid_gclid.
+      # As docs/sgtm.md recommends beside sGTM: reflect keeps non-Google cookies only (Prebid.js's Unified ID,
+      # pbjs-unifiedid, and its consent hash), and leaves _ga and _gcl_* to sGTM; clickid writes its own _sid_gclid.
       SID_MODULES: reflect,clickid
-      SID_MODULE_CONFIG: '{"reflect":{"cookies":[{"name":"uid1","maxAgeDays":365,"domain":"${SID_COOKIE_DOMAIN:-sharedid.test}","httpOnly":false,"restore":true}]}}'
+      SID_MODULE_CONFIG: '{"reflect":{"cookies":[{"name":"pbjs-unifiedid","maxAgeDays":365,"domain":"host-only","httpOnly":false,"restore":true},{"name":"pbjs-unifiedid_cst","maxAgeDays":365,"domain":"host-only","httpOnly":false,"restore":true}]}}'
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/_sid/v1').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
       interval: 10s

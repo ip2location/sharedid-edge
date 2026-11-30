@@ -4,7 +4,6 @@
      tagging server on this site's /metrics path. One choice drives both, as docs/sgtm.md recommends: ?consent=denied
      gives Prebid.js and SharedID Edge the e2e page's denied TC string (tcf.js) and denies Consent Mode. -->
 <script src="/tcf.js"></script>
-<script src="/vendor-uid1.js"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag() { dataLayer.push(arguments); }
@@ -27,6 +26,11 @@
           name: 'sharedId',
           params: { pixelUrl: '/_sid/sync', extend: true, pixelConsent: true },
           storage: { type: 'cookie', name: '_pubcid', expires: 365 }
+        }, {
+          // Prebid.js's Unified ID, from the e2e page's tdid.json (a fixed test TDID), as on the e2e page.
+          name: 'unifiedId',
+          params: { url: '/tdid.json' },
+          storage: { type: 'cookie', name: 'pbjs-unifiedid', expires: 30 }
         }]
       }
     });

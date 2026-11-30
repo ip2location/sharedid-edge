@@ -11,8 +11,8 @@ const COOKIE_DOMAIN = process.env['E2E_COOKIE_DOMAIN'] ?? 'sharedid.test';
 const VALID = 'c29cb2ae-769d-42f6-891a-f53cadee823d';
 const OTHER = '0f0e6fd3-2a43-4d0b-9e5b-0c6f5a1f8a10';
 
-/** Cookies SharedID Edge sets (with reflect for uid1 and clickid), and those sGTM's GA4 client and Conversion Linker set. */
-const SHAREDID_COOKIES = ['_pubcid', '_pubcid_sv', '_pubcid_optout', 'uid1', '_sid_keep', '_sid_gclid'];
+/** Cookies SharedID Edge sets (with reflect for Prebid.js's Unified ID and clickid), and those sGTM's GA4 client and Conversion Linker set. */
+const SHAREDID_COOKIES = ['_pubcid', '_pubcid_sv', '_pubcid_optout', 'pbjs-unifiedid', 'pbjs-unifiedid_cst', '_sid_keep', '_sid_gclid'];
 const GOOGLE_COOKIE = /^(FP|_ga|_gcl_)/;
 
 interface SetCookies {
@@ -167,7 +167,7 @@ test.describe('beside the GA4 client and Conversion Linker (docs/sgtm.md)', () =
   test('with reflect keeping non-Google cookies only, neither side sets or overwrites the other\'s cookies', async ({ page, context, setCookies }) => {
     // A landing page with an ad click ID: the Conversion Linker's FPGCLAW and clickid's _sid_gclid.
     await visitWithGa4(page, '/?gclid=TeSt-gclid-1');
-    // The vendor tag's uid1 reaches SharedID Edge on the next page view, which sets it from the server (reflect).
+    // Prebid.js's pbjs-unifiedid reaches SharedID Edge on the next page view, which sets it from the server (reflect).
     await visitWithGa4(page);
 
     // The GA4 client in server-managed mode sets FPID (docs/sgtm.md, "The GA4 client's server-managed client ID").
@@ -180,9 +180,9 @@ test.describe('beside the GA4 client and Conversion Linker (docs/sgtm.md)', () =
       FPID: (await cookie(context, 'FPID'))?.value,
       FPGCLAW: (await cookie(context, 'FPGCLAW'))?.value,
       _pubcid: (await cookie(context, '_pubcid'))?.value,
-      uid1: (await cookie(context, 'uid1'))?.value
+      unifiedId: (await cookie(context, 'pbjs-unifiedid'))?.value
     };
-    expect([...setCookies.sid]).toContain('uid1');
+    expect([...setCookies.sid]).toContain('pbjs-unifiedid');
 
     // More page views: every value stays as it was.
     await visitWithGa4(page);

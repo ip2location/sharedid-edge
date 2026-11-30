@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test as base, type BrowserContext, type Page, type Request, type Response } from '@playwright/test';
+import { cookieWrites, recordCookieWrites } from './cookie-writes.js';
 // The encrypted-ip module's test receiver, written independently of the module's own HPKE code.
 import { open as openHpke, privateKey as privateKeyFromRaw } from '../../packages/modules/encrypted-ip/test/receiver.js';
 
@@ -375,20 +376,6 @@ test('pbjs.getUserIdsAsync() resolves on a later visit with extend: true', async
   expect(ids.pubcid).toBe(first);
 });
 
-test('Prebid.js\'s own pixel call, with no /v1 fetch, refreshes a reflected cookie', async ({ page, context, sid, baseURL }) => {
-  // A script-written uid1 that would expire in a day, as Safari caps script cookies.
-  const soon = Math.round(Date.now() / 1000) + DAY;
-  await context.addCookies([{ name: 'uid1', value: 'AbC%2Fx+y/z==.v1', ...cookieScope(baseURL), expires: soon }]);
-  await visit(page);
-
-  const log = await sid.requests();
-  expect(log.map(r => new URL(r.path, 'http://x').pathname)).toEqual([`${SID}/sync`]);
-  expect(log[0]?.cookie).toContain('uid1=AbC%2Fx+y/z==.v1');
-  const uid1 = await cookie(context, 'uid1');
-  expect(uid1?.value).toBe('AbC%2Fx+y/z==.v1');
-  expect((uid1?.expires ?? 0) - Date.now() / 1000).toBeGreaterThan(360 * DAY);
-});
-
 test('Prebid.js\'s pixel call restores a deleted cookie from the keeper', async ({ page, context, sid, baseURL }) => {
   await context.addCookies([{ name: '_ga', value: 'GA1.1.1234567890.1700000000', ...cookieScope(baseURL), expires: Math.round(Date.now() / 1000) + DAY }]);
   await visit(page);
@@ -403,63 +390,120 @@ test('Prebid.js\'s pixel call restores a deleted cookie from the keeper', async 
   expect((await cookie(context, '_ga'))?.value).toBe('GA1.1.1234567890.1700000000');
 });
 
-// The reflect README's "Make uid1 sticky and server-set" walkthrough, with a stand-in vendor tag
-// (site/public/vendor-uid1.js) writing uid1 from page script, and uid1 configured as the walkthrough does it.
-const ONE_YEAR_ISH = 360 * DAY;
+// Prebid.js's Unified ID module (unifiedIdSystem), as the page configures it: it fetches its ID from tdid.json beside
+// the page (a fixed test TDID, so no third-party call), and the User ID module writes it from page script to
+// pbjs-unifiedid, with its consent hash in pbjs-unifiedid_cst, for 30 days. reflect, configured as the reflect README's
+// walkthrough says (host-only, as Prebid.js writes them; readable by script; restored from the keeper), sets both again
+// from the server for a year on every pixel call. cookie-writes.ts records the page's own writes to them.
+/** Days: what unifiedIdCookies reports. */
+const ONE_YEAR_ISH = 360;
+const UNIFIED_ID = /^pbjs-unifiedid(?:_cst|_last)?$/;
+const TDID = '6f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c';
 
-async function uid1Cookies(context: BrowserContext): Promise<{ value: string; domain: string; expires: number }[]> {
-  return (await context.cookies()).filter(c => c.name === 'uid1');
+async function unifiedIdCookies(context: BrowserContext): Promise<Record<string, { value: string; domain: string; days: number } | undefined>> {
+  const cookies = (await context.cookies()).filter(c => UNIFIED_ID.test(c.name));
+  return Object.fromEntries(cookies.map(c => [c.name, { value: c.value, domain: c.domain, days: (c.expires - Date.now() / 1000) / DAY }]));
 }
 
-test('a vendor-written uid1 becomes one server-set cookie with the vendor\'s value, kept for a year', async ({ page, context }) => {
-  // The vendor tag writes uid1 with a 7-day lifetime; the next page view's pixel call carries it to the worker.
-  await visit(page);
-  const written = (await uid1Cookies(context))[0]?.value;
-  expect(written).toMatch(/^v1\./);
-  await visit(page);
-  const uid1 = await uid1Cookies(context);
-  expect(uid1.map(c => c.domain)).toEqual([COOKIE_DOMAIN === undefined ? new URL(String(page.url())).hostname : `.${COOKIE_DOMAIN}`]);
-  expect(uid1[0]?.value).toBe(written);
-  expect((uid1[0]?.expires ?? 0) - Date.now() / 1000).toBeGreaterThan(ONE_YEAR_ISH);
+/**
+ * Loads the page, waits for the pixel call, then for the User ID module to finish (pbjs.getUserIdsAsync(), which
+ * resolves once every ID module's callback has, Unified ID's fetch of tdid.json and its storage write included).
+ */
+async function visitWithUnifiedId(page: Page, path = '/'): Promise<void> {
+  await visit(page, path);
+  await page.evaluate(() => Promise.race([
+    (window as unknown as { pbjs: Pbjs }).pbjs.getUserIdsAsync(),
+    new Promise(resolve => setTimeout(resolve, 5_000))
+  ]));
+  await page.waitForTimeout(200);
+}
+
+/** The names of this page view's page-script writes to the Unified ID cookies (deletions left out). */
+async function unifiedIdWrites(page: Page): Promise<string[]> {
+  return (await cookieWrites(page)).filter(write => !write.deletion).map(write => write.name);
+}
+
+test('Prebid.js writes pbjs-unifiedid once; from then on the server keeps it and its consent hash for a year, with no page-script writes', async ({ page, context }) => {
+  await recordCookieWrites(page, UNIFIED_ID);
+  // First visit: the User ID module fetches the ID and writes it, and its consent hash, from page script (30 days).
+  await visitWithUnifiedId(page);
+  expect(await unifiedIdWrites(page)).toEqual(['pbjs-unifiedid', 'pbjs-unifiedid_cst']);
+  const first = await unifiedIdCookies(context);
+  expect(decodeURIComponent(first['pbjs-unifiedid']?.value ?? '')).toBe(`{"TDID":"${TDID}"}`);
+  // Host-only, as Prebid.js writes it (unifiedId has no domainOverride), so one copy of each.
+  expect(first['pbjs-unifiedid']?.domain).toBe(new URL(String(page.url())).hostname);
+
+  // Later page views: the pixel call carries both and the server sets them for a year; Prebid.js reads them and, with
+  // the same consent, writes nothing.
+  for (let view = 0; view < 2; view++) {
+    await visitWithUnifiedId(page);
+    expect(await unifiedIdWrites(page), `view ${String(view + 2)}`).toEqual([]);
+    const now = await unifiedIdCookies(context);
+    expect(now['pbjs-unifiedid']?.value).toBe(first['pbjs-unifiedid']?.value);
+    expect(now['pbjs-unifiedid']?.days).toBeGreaterThan(ONE_YEAR_ISH);
+    expect(now['pbjs-unifiedid_cst']?.days).toBeGreaterThan(ONE_YEAR_ISH);
+  }
   expect((await cookie(context, '_sid_keep'))?.httpOnly).toBe(true);
+  // Where page script can read expiry (the Cookie Store API, https only: live), it sees the server's year too.
+  const seen = await page.evaluate(async () => {
+    const store = (window as unknown as { cookieStore?: { get(name: string): Promise<{ expires?: number | null } | null> } }).cookieStore;
+    const found = window.isSecureContext && store !== undefined ? await store.get('pbjs-unifiedid') : undefined;
+    return typeof found?.expires === 'number' ? (found.expires - Date.now()) / 86_400_000 : undefined;
+  });
+  if (seen !== undefined) expect(seen).toBeGreaterThan(ONE_YEAR_ISH);
 });
 
-test('a deleted uid1 comes back with the same value when the vendor tag runs after Prebid.js\'s pixel call', async ({ page, context, sid }) => {
-  await visit(page, '/?vendor=late');
-  await expect.poll(async () => (await uid1Cookies(context))[0]?.value, { timeout: 5_000 }).toMatch(/^v1\./);
-  const original = (await uid1Cookies(context))[0]?.value;
-  await visit(page, '/?vendor=late'); // reflected, and saved in the keeper
-
-  // Safari's cap, or the visitor, deletes uid1; the HttpOnly keeper survives.
-  await context.clearCookies({ name: 'uid1' });
+test('Prebid.js\'s own pixel call, with no /v1 fetch, refreshes the Unified ID cookies when they\'re about to expire', async ({ page, context, sid, baseURL }) => {
+  await visitWithUnifiedId(page);
+  const written = await unifiedIdCookies(context);
+  // As Safari's cap leaves script-written cookies: about to expire.
+  const soon = Math.round(Date.now() / 1000) + DAY;
+  await context.addCookies(['pbjs-unifiedid', 'pbjs-unifiedid_cst'].map(name => ({ name, value: String(written[name]?.value), url: String(baseURL), expires: soon })));
   sid.reset();
-  await visit(page, '/?vendor=late');
-  expect((await sid.requests())[0]?.cookie).not.toContain('uid1=');
-  expect((await uid1Cookies(context)).map(c => c.value)).toEqual([original]);
-  // The vendor tag, running now, finds uid1 and keeps it.
-  await page.waitForTimeout(2_000);
-  expect((await uid1Cookies(context)).map(c => c.value)).toEqual([original]);
+  await visitWithUnifiedId(page);
+  const log = await sid.requests();
+  expect(log.map(r => new URL(r.path, 'http://x').pathname)).toEqual([`${SID}/sync`]);
+  expect(log[0]?.cookie).toContain(`pbjs-unifiedid=${String(written['pbjs-unifiedid']?.value)}`);
+  const now = await unifiedIdCookies(context);
+  expect(now['pbjs-unifiedid']?.value).toBe(written['pbjs-unifiedid']?.value);
+  expect(now['pbjs-unifiedid']?.days).toBeGreaterThan(ONE_YEAR_ISH);
+  expect(now['pbjs-unifiedid_cst']?.days).toBeGreaterThan(ONE_YEAR_ISH);
 });
 
-test('when the vendor tag runs before Prebid.js\'s pixel call, it re-mints a deleted uid1 before the worker can restore it', async ({ page, context, sid }) => {
-  await visit(page);
-  await visit(page);
-  const original = (await uid1Cookies(context))[0]?.value;
-  expect(original).toMatch(/^v1\./);
-
-  await context.clearCookies({ name: 'uid1' });
-  sid.reset();
-  await visit(page);
-  // The pixel call already carries the vendor's new uid1, and with the default prefer ("browser") the browser's value
-  // wins: it's reflected, and the keeper saves it. "prefer": "backup", or calling /_sid/v1 before the vendor tag runs,
-  // restores the original instead (see the README).
-  const sent = (await sid.requests())[0]?.cookie ?? '';
-  expect(sent).toMatch(/uid1=v1\./);
-  expect(sent).not.toContain(`uid1=${String(original)}`);
-  const now = (await uid1Cookies(context)).map(c => c.value);
-  expect(now).toHaveLength(1);
-  expect(now[0]).not.toBe(original);
-});
+// A finding about Prebid.js (11.53.0, the version e2e/package.json pins), recorded rather than fixed here: whenever the
+// User ID module calls the Unified ID module's getId again, it writes pbjs-unifiedid from page script again, and its
+// ajax callback lands after the pixel call's Set-Cookie, so until the next page view the cookie is script-set (30 days,
+// 7 at most in Safari). It calls getId when there's no stored ID, when pbjs-unifiedid_cst is missing or differs from
+// this page view's consent, and when refreshInSeconds has passed (or pbjs-unifiedid_last is missing): see
+// modules/userId/index.ts populateSubmoduleId and storage.ts needsRefresh, setValueInCookie. The test fails if that
+// changes, so docs and the reflect README can be updated.
+for (const [trigger, prepare, path] of [
+  ['pbjs-unifiedid_cst is missing (a consent hash Safari capped, were it not reflected)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid_cst' }), '/'],
+  ['the consent changed', async () => undefined, '/?consent=notApplicable'],
+  ['refreshInSeconds has passed', async () => undefined, '/?unifiedIdRefresh=1'],
+  ['pbjs-unifiedid itself was deleted (the keeper restores it on the pixel call first)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid' }), '/']
+] as const) {
+  test(`finding: when ${trigger}, Prebid.js writes pbjs-unifiedid from page script again, after the server's Set-Cookie`, async ({ page, context }) => {
+    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.53.0); see docs/verification.md' });
+    await recordCookieWrites(page, UNIFIED_ID);
+    await visitWithUnifiedId(page);
+    await visitWithUnifiedId(page); // server-set for a year now
+    await prepare(context);
+    await page.waitForTimeout(1_100); // past refreshInSeconds: 1
+    const sync = page.waitForResponse(response => new URL(response.url()).pathname === `${SID}/sync`, { timeout: 15_000 });
+    await visitWithUnifiedId(page, path);
+    expect(await unifiedIdWrites(page)).toContain('pbjs-unifiedid');
+    // The server set it on the pixel call (refreshed, or restored from the keeper)…
+    expect((await (await sync).headerValues('set-cookie')).some(line => line.startsWith('pbjs-unifiedid='))).toBe(true);
+    // …and page script wrote it too. Its fetch usually answers after the pixel call, so the cookie is script-set
+    // (Prebid.js's 30 days) until the next page view; which lands last is up to the network, so it's recorded, not
+    // asserted.
+    const days = (await unifiedIdCookies(context))['pbjs-unifiedid']?.days ?? 0;
+    test.info().annotations.push({ type: 'pbjs-unifiedid after this page view', description: days < 31 ? `script-set (${String(Math.round(days))} days): page script wrote last` : 'server-set: the Set-Cookie landed last' });
+    await visitWithUnifiedId(page, path === '/?unifiedIdRefresh=1' ? '/' : path);
+    expect((await unifiedIdCookies(context))['pbjs-unifiedid']?.days).toBeGreaterThan(ONE_YEAR_ISH);
+  });
+}
 
 // The clickid module: a landing page's click ID, from Prebid.js's pixel call's Referer, kept in a server-set cookie.
 test('a landing page\'s gclid is kept in a server-set _sid_gclid for 90 days, readable by page script', async ({ page, context, sid }) => {
@@ -718,22 +762,20 @@ async function reloadWith(page: Page, click: () => Promise<void>): Promise<void>
 
 // The panel's reflect and clickid rows. Their controls reload the page, so Prebid.js's pixel call is still the only
 // request to the endpoint.
-test('the results panel shows uid1 kept by reflect, and restored after "Delete uid1 and reload"', async ({ page, context, sid }) => {
-  await visit(page);
+test('the results panel shows pbjs-unifiedid kept by reflect, and back with the same TDID after "Delete pbjs-unifiedid and reload"', async ({ page, context, sid }) => {
+  await visitWithUnifiedId(page);
+  await visitWithUnifiedId(page); // server-set now
   const row = page.locator('[data-check="reflect"]');
-  const original = (await uid1Cookies(context))[0]?.value;
-  expect(original).toMatch(/^v1[.]/);
   // pass where the Cookie Store API shows the year-long expiry (https), info where it can't (the local http page).
   await expect(row).toHaveAttribute('data-status', /^(pass|info)$/);
-  await expect(row).toContainText(`uid1=${String(original)}`);
+  await expect(row).toContainText(TDID);
   sid.reset();
-  await reloadWith(page, () => row.locator('#sid-uid1-delete').click());
+  await reloadWith(page, () => row.locator('#sid-unifiedid-delete').click());
   await expect(row).toHaveAttribute('data-status', 'pass');
-  await expect(row).toContainText('restored uid1');
-  // Reloaded with ?vendor=late, so the vendor tag couldn't re-mint uid1 before the pixel call.
-  expect(new URL(page.url()).searchParams.get('vendor')).toBe('late');
+  await expect(row).toContainText('came back, with the same TDID');
+  expect(new URL(page.url()).searchParams.get('unifiedIdWas')).toBe(TDID);
   expect((await sid.requests()).map(r => new URL(r.path, 'http://x').pathname)).toEqual([`${SID}/sync`]);
-  expect((await uid1Cookies(context)).map(c => c.value)).toEqual([original]);
+  expect(decodeURIComponent((await unifiedIdCookies(context))['pbjs-unifiedid']?.value ?? '')).toBe(`{"TDID":"${TDID}"}`);
 });
 
 test('the results panel links to a landing page with a gclid, and shows it kept in _sid_gclid', async ({ page, context, sid }) => {

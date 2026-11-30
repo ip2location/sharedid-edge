@@ -83,12 +83,12 @@ deploy_function() {
 
 # The three function stacks. $1: the site's domain, empty on a first deployment (host-only cookies until the second pass).
 deploy_functions() {
-  local domain="$1" cookie_domain uid1_domain=''
+  local domain="$1" cookie_domain
   cookie_domain="${domain:-host-only}"
-  if [ -n "$domain" ]; then uid1_domain="\"domain\":\"$domain\","; fi
-  # As the regional e2e function (deploy.sh) and the Cloudflare e2e environment: no pixel caching, reflect with uid1 and
-  # _ga, and clickid; the cookie domain is the distribution's own (README.md, Live tests).
-  deploy_function "$prefix-edge" "{\"SID_COOKIE_DOMAIN\":\"$cookie_domain\",\"SID_SYNC_CACHE_SECONDS\":\"0\",\"SID_MODULES\":\"reflect,clickid\",\"SID_MODULE_CONFIG\":{\"reflect\":{\"cookies\":[{\"name\":\"uid1\",\"maxAgeDays\":365,$uid1_domain\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}}" origin-request
+  # As the regional e2e function (deploy.sh) and the Cloudflare e2e environment: no pixel caching, reflect with
+  # pbjs-unifiedid (and its consent hash) and _ga, and clickid; the cookie domain is the distribution's own (README.md,
+  # Live tests).
+  deploy_function "$prefix-edge" "{\"SID_COOKIE_DOMAIN\":\"$cookie_domain\",\"SID_SYNC_CACHE_SECONDS\":\"0\",\"SID_MODULES\":\"reflect,clickid\",\"SID_MODULE_CONFIG\":{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}}" origin-request
   # The modules that read what CloudFront adds (scripts/check-cloudfront.ts), with an allowed origin for CORS.
   deploy_function "$prefix-edge-platform" "{\"SID_COOKIE_DOMAIN\":\"$cookie_domain\",\"SID_BASE_PATH\":\"/_sid-platform\",\"SID_MODULES\":\"ip,geo,ua,bot\",\"SID_ALLOWED_ORIGINS\":\"https://allowed.example\"}" origin-request
   # Viewer-request: no location, so no geo, and GDPR applies to everyone without a TC string (the default).

@@ -37,7 +37,7 @@ https://sgtm-preview.sharedid.test:8443 ──► nginx ──► sgtm-preview (
 | [`sgtm.spec.ts`](sgtm.spec.ts) | The tests; [`../playwright.sgtm.config.ts`](../playwright.sgtm.config.ts) runs them |
 | [`wait.sh`](wait.sh) | Waits until the stack answers, the echo included |
 
-SharedID Edge runs as docs/sgtm.md recommends beside sGTM: `SID_COOKIE_DOMAIN=sharedid.test`, `reflect` keeping `uid1` only (none of Google's cookies), and `clickid`. The page's consent comes from the e2e page's `tcf.js` scenarios: `?consent=denied` gives Prebid.js and SharedID Edge the denied TC string and sets Google's Consent Mode to denied, one choice driving both as docs/sgtm.md recommends.
+SharedID Edge runs as docs/sgtm.md recommends beside sGTM: `SID_COOKIE_DOMAIN=sharedid.test`, `reflect` keeping Prebid.js's Unified ID (`pbjs-unifiedid` and its consent hash) only (none of Google's cookies), and `clickid`. The page's consent comes from the e2e page's `tcf.js` scenarios: `?consent=denied` gives Prebid.js and SharedID Edge the denied TC string and sets Google's Consent Mode to denied, one choice driving both as docs/sgtm.md recommends.
 
 ## What the tests check
 
@@ -50,7 +50,7 @@ Eight Playwright tests, in Chromium (what's tested is server-side; the browser e
 | No invalid value | An invalid `_pubcid` gives no ID; a percent-encoded recovery copy is skipped for a valid `_pubcid` |
 | GPC | With `Sec-GPC: 1`, the echo returns no ID even while the browser still sends `_pubcid`; SharedID Edge's next call answers `denied: gpc` and deletes the cookies |
 | Opt-out | After `/_sid/optout`, no ID; with `_pubcid_optout` present, ID cookies the browser still sends aren't returned |
-| The keeper and sGTM | With `reflect` on `uid1` only, the GA4 client (server managed) sets `FPID` and the Conversion Linker sets `FPGCLAW` for a `gclid` landing; `clickid` sets `_sid_gclid`; over more page views no value changes; `/_sid/*` responses set none of Google's cookies and `/metrics/*` responses none of SharedID Edge's |
+| The keeper and sGTM | With `reflect` on `pbjs-unifiedid` only, the GA4 client (server managed) sets `FPID` and the Conversion Linker sets `FPGCLAW` for a `gclid` landing; `clickid` sets `_sid_gclid`; over more page views no value changes; `/_sid/*` responses set none of Google's cookies and `/metrics/*` responses none of SharedID Edge's |
 | Denied consent | TCF and Consent Mode denied: no `_pubcid`, `_pubcid_sv` or `_sid_gclid`, the echo returns no ID, and no `FPGCLAW` |
 | GPC beside sGTM | SharedID Edge sets no ID or `_sid_gclid`, and the echo returns no ID |
 

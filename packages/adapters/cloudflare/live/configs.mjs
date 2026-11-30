@@ -31,7 +31,7 @@ function need(name) {
 
 /**
  * One publisher site's settings, as the Cloudflare e2e environment's (wrangler.jsonc, env.e2e) so the Playwright tests
- * pass against it: no pixel caching, reflect with uid1 (on the site's cookie domain) and _ga, and clickid; plus ip and
+ * pass against it: no pixel caching, reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash) and _ga, and clickid; plus ip and
  * geo, which the live checks read.
  */
 function e2eSite(cookieDomain) {
@@ -42,7 +42,9 @@ function e2eSite(cookieDomain) {
     SID_MODULE_CONFIG: {
       reflect: {
         cookies: [
-          { name: 'uid1', maxAgeDays: 365, domain: cookieDomain, httpOnly: false, restore: true },
+          // Prebid.js's Unified ID and its consent hash, host-only, as the User ID module writes them.
+          { name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true },
+          { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true },
           { name: '_ga', maxAgeDays: 400, restore: true }
         ]
       }

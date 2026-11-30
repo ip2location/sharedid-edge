@@ -1,7 +1,7 @@
 {
   "name": "@sharedid-edge/module-reflect",
   "version": "0.1.0",
-  "description": "SharedID Edge module: re-sets first-party cookies other scripts wrote (such as an ID vendor's uid1) as server-set cookies with a new lifetime",
+  "description": "SharedID Edge module: re-sets first-party cookies other scripts wrote (such as Prebid.js's Unified ID, pbjs-unifiedid) as server-set cookies with a new lifetime",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
@@ -35,7 +35,7 @@
     "kind": "module",
     "name": "reflect",
     "title": "keep other first-party cookies durable",
-    "summary": "Nothing in the payload: re-sets first-party cookies other scripts wrote (such as `uid1` or `_ga`) with the same value and a new expiry, so Safari doesn't cap them, and with `restore`, sets them again from an `HttpOnly` keeper cookie after Safari deletes them",
+    "summary": "Nothing in the payload: re-sets first-party cookies other scripts wrote (such as Prebid.js's Unified ID, `pbjs-unifiedid`, or `_ga`) with the same value and a new expiry, so Safari doesn't cap them, and with `restore`, sets them again from an `HttpOnly` keeper cookie after Safari deletes them",
     "settings": "`cookies`, `keeper`",
     "routes": [
       "v1",

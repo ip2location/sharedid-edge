@@ -3,7 +3,7 @@
 Many publishers run a server-side Google Tag Manager container (sGTM) as well: Google's tagging server, on their own domain, receiving GA4 and other events from the page and setting durable cookies for Google Analytics and Google Ads. SharedID Edge and sGTM overlap: both set first-party cookies from a server to get around Safari's cap on cookies written by script, and SharedID Edge's [`reflect`](../packages/modules/reflect/README.md) keeper can restore `_ga`, `_gcl_aw` and `_gcl_au` much as sGTM's own cookies replace them. This page is about running them together:
 
 - **sGTM handles Google's identifiers** (the GA4 client ID, ad click IDs), with Google's own building blocks.
-- **SharedID Edge handles the publisher's own** (`_pubcid`, and with `reflect`, non-Google cookies such as `uid1`), and gives sGTM the SharedID for tags that send a publisher-provided ID.
+- **SharedID Edge handles the publisher's own** (`_pubcid`, and with `reflect`, non-Google cookies such as Prebid.js's Unified ID, `pbjs-unifiedid`), and gives sGTM the SharedID for tags that send a publisher-provided ID.
 
 Google's documentation is quoted where it says something; where it doesn't, this page says so. Everything here is **documented only** ([How it's verified](verification.md#alongside-server-side-gtm)): check it on your own setup. This project's [sGTM tests](../e2e/sgtm/README.md) check the variable template and what this page says about Google's cookies and consent against Google's tagging server image, once they run.
 
@@ -295,7 +295,7 @@ SharedID Edge's `reflect` module can keep `_ga`, `_gcl_aw` and `_gcl_au` durable
 
 **Use one or the other for each Google cookie:**
 
-- **With sGTM on your own hostname:** use Google's GA4 client (**Server managed**) and Conversion Linker for Google's cookies, and **leave `_ga`, `_gcl_aw` and `_gcl_au` out of `reflect`'s `cookies`**. Keep `reflect` for non-Google cookies (`uid1` and others). [`clickid`](../packages/modules/clickid/README.md) doesn't touch Google's cookies (it writes its own, `_sid_gclid` and others), so it doesn't conflict.
+- **With sGTM on your own hostname:** use Google's GA4 client (**Server managed**) and Conversion Linker for Google's cookies, and **leave `_ga`, `_gcl_aw` and `_gcl_au` out of `reflect`'s `cookies`**. Keep `reflect` for non-Google cookies (Prebid.js's `pbjs-unifiedid` and others). [`clickid`](../packages/modules/clickid/README.md) doesn't touch Google's cookies (it writes its own, `_sid_gclid` and others), so it doesn't conflict.
 - **Without sGTM, or with sGTM on a domain that can't set durable cookies** (the provider's domain, or a subdomain on other IP addresses): use `reflect` with `restore` for them, as in [its Google section](../packages/modules/reflect/README.md#restore-google-analytics-and-ads-cookies-after-safari-deletes-them-_ga-_gcl_aw-_gcl_au), and don't add a restoring template to sGTM.
 
 **How to tell which is active,** in the browser's developer tools on a page of your site:

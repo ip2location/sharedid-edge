@@ -16,10 +16,10 @@ import { id5Module } from '../packages/vendor-modules/id5/dist/index.js';
 // The live test site's files (site/public): the page, its scripts, the demo (demo/) and the Prebid.js bundle
 // bundle-prebid.ts builds into prebid/ (Playwright's webServer command runs it first).
 const siteRoot = join(import.meta.dirname, 'site', 'public');
-const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css' };
+const TYPES: Readonly<Record<string, string>> = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.json': 'application/json' };
 const port = Number(process.env['PORT'] ?? 4310);
 // No pixel caching, so every visit reaches the endpoint and the tests can observe it. The reflect module runs on
-// /sync, so Prebid.js's pixel call refreshes uid1 and keeps _ga; so does clickid, which keeps ad click IDs from the
+// /sync, so Prebid.js's pixel call refreshes pbjs-unifiedid (Prebid.js's Unified ID) and keeps _ga; so does clickid, which keeps ad click IDs from the
 // landing page's URL (the pixel call's Referer). The opt-in gpp module reads the US opt-outs in the gpp and gpp_sid
 // parameters Prebid.js adds to the pixel call with pixelConsent: true. The live deployments don't build it, so the
 // tests that need it run locally only. ua and bot (with missingHeaders) answer /_sid/v1's device data and traffic
@@ -59,10 +59,11 @@ const handler = createHandler({
     SID_SKIP_BOTS: 'declared',
     // id5 waits up to 300 ms for ID5 (here, the stub), so the module time limit is above it.
     SID_MODULE_TIMEOUT_MS: '1000',
-    // uid1 as the reflect README's walkthrough configures it: on the domain the vendor tag writes it on, readable by
-    // script, and restored from the keeper.
+    // Prebid.js's Unified ID cookie as the reflect README's walkthrough configures it: host-only, as the User ID module
+    // writes it, readable by script, and restored from the keeper; and its consent hash, pbjs-unifiedid_cst, which the
+    // User ID module reads on every page view (a missing one makes it fetch and write the ID again).
     SID_MODULE_CONFIG: JSON.stringify({
-      reflect: { cookies: [{ name: 'uid1', maxAgeDays: 365, domain: 'sharedid.test', httpOnly: false, restore: true }, { name: '_ga', maxAgeDays: 400, restore: true }] },
+      reflect: { cookies: [{ name: 'pbjs-unifiedid', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: 'pbjs-unifiedid_cst', maxAgeDays: 365, domain: 'host-only', httpOnly: false, restore: true }, { name: '_ga', maxAgeDays: 400, restore: true }] },
       // ID5's test partner, and the cache cookie on the cookie domain.
       id5: { partner: 173, domain: 'sharedid.test' },
       bot: { missingHeaders: true },

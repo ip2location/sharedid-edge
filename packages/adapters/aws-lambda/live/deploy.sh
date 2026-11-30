@@ -82,16 +82,16 @@ fi
 # The function stacks. $1 and $2: the site's distribution ID and domain, empty on a first deployment (no invoke
 # permission yet, and host-only cookies until the second pass).
 deploy_functions() {
-  local distribution="$1" domain="$2" cookie_domain public_origin='' uid1_domain=''
+  local distribution="$1" domain="$2" cookie_domain public_origin=''
   cookie_domain="${domain:-host-only}"
   # The site's origin, since CloudFront sends the function URL's host, not the site's (README.md, The site's host).
   if [ -n "$domain" ]; then
     public_origin="https://$domain"
-    uid1_domain="\"domain\":\"$domain\","
   fi
-  local module_config="{\"reflect\":{\"cookies\":[{\"name\":\"uid1\",\"maxAgeDays\":365,$uid1_domain\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}"
+  local module_config="{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"_ga\",\"maxAgeDays\":400,\"restore\":true}]}}"
   # As the Cloudflare e2e environment (packages/adapters/cloudflare/wrangler.jsonc, env.e2e): no pixel caching,
-  # reflect with uid1 and _ga, and clickid; the cookie domain is the distribution's own (see README.md, Live tests).
+  # reflect with Prebid.js's Unified ID (pbjs-unifiedid and its consent hash, host-only, as Prebid.js writes
+  # them) and _ga, and clickid; the cookie domain is the distribution's own (see README.md, Live tests).
   deploy "$prefix" "$out/packaged.yaml" \
     "DistributionId=$distribution" "SidCookieDomain=$cookie_domain" "SidPublicOrigin=$public_origin" \
     SidSyncCacheSeconds=0 SidModules=reflect,clickid \
