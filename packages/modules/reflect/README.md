@@ -2,7 +2,7 @@
 
 The `reflect` module for [SharedID Edge](../../../README.md): it keeps other first-party cookies on your site durable, the way SharedID Edge keeps `_pubcid` durable.
 
-Scripts on your pages write first-party cookies with `document.cookie`, such as an ID vendor's `uid1` or Google's `_ga`. Safari caps cookies written by script at 7 days. The worker already sees those cookies on every request to `/_sid/*` on your site. With this module, each call to `/_sid/sync` (which Prebid.js makes on page views, with no extra page code) or `/_sid/v1` sets them again in a `Set-Cookie` header with the **same value** and a **new expiry**. They become server-set cookies, which Safari doesn't cap the same way, and their lifetime is refreshed on each visit.
+Scripts on your pages write first-party cookies with `document.cookie`, such as Prebid.js's Unified ID (`pbjs-unifiedid`) or Google's `_ga`. Safari caps cookies written by script at 7 days. The worker already sees those cookies on every request to `/_sid/*` on your site. With this module, each call to `/_sid/sync` (which Prebid.js makes on page views, with no extra page code) or `/_sid/v1` sets them again in a `Set-Cookie` header with the **same value** and a **new expiry**. They become server-set cookies, which Safari doesn't cap the same way, and their lifetime is refreshed on each visit.
 
 Cookies you mark `restore` are also saved in one `HttpOnly` cookie the worker owns, the **keeper**. When Safari has deleted one of them (a visitor who didn't come back for 7 days), the next call sets it again from the keeper. It's what the worker's `_pubcid_sv` recovery copy does for `_pubcid`. If the page's script has already written a new value by then, [`prefer`](#which-value-wins-prefer) decides whether the new value or the saved one is kept.
 
@@ -13,7 +13,7 @@ The module never changes, returns or logs the values. It only sets cookies, and 
 - [Turning it on](#turning-it-on)
 - [What it does](#what-it-does)
 - [Match the original cookie's attributes](#match-the-original-cookies-attributes)
-- [Make `uid1` sticky and server-set](#make-uid1-sticky-and-server-set)
+- [Make Prebid.js's Unified ID sticky and server-set](#make-prebidjss-unified-id-sticky-and-server-set)
 - [Duplicates](#duplicates)
 - [Restore Google Analytics and Ads cookies after Safari deletes them (`_ga`, `_gcl_aw`, `_gcl_au`)](#restore-google-analytics-and-ads-cookies-after-safari-deletes-them-_ga-_gcl_aw-_gcl_au)
 - [The keeper cookie](#the-keeper-cookie)
@@ -36,7 +36,7 @@ The module is built into the Cloudflare Worker, the Node.js server and the AWS L
    ```jsonc
    "vars": {
      "SID_MODULES": "reflect",                // or e.g. "ip,reflect"
-     "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"uid1\",\"maxAgeDays\":365,\"domain\":\"example.com\"}]}}"
+     "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\"}]}}"
    }
    ```
 
@@ -46,7 +46,7 @@ The module is built into the Cloudflare Worker, the Node.js server and the AWS L
    {
      "reflect": {
        "cookies": [
-         { "name": "uid1", "maxAgeDays": 365, "domain": "example.com", "httpOnly": false }
+         { "name": "pbjs-unifiedid", "maxAgeDays": 365, "domain": "host-only", "httpOnly": false }
        ]
      }
    }
@@ -57,13 +57,13 @@ The module is built into the Cloudflare Worker, the Node.js server and the AWS L
 3. **Deploy** (`npm exec -w @sharedid-edge/cloudflare -- wrangler deploy`), then check with a cookie in the request:
 
    ```sh
-   curl -si https://www.example.com/_sid/v1 -H 'Cookie: uid1=AbC%2Fx+y/z==' | grep -i '^set-cookie: uid1'
-   # set-cookie: uid1=AbC%2Fx+y/z==; Max-Age=31536000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure
+   curl -si https://www.example.com/_sid/v1 -H 'Cookie: pbjs-unifiedid=%7B%22TDID%22%3A%226f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c%22%7D' | grep -i '^set-cookie: pbjs-unifiedid'
+   # set-cookie: pbjs-unifiedid=%7B%22TDID%22%3A%226f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c%22%7D; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure
    curl -s https://www.example.com/_sid/v1 | jq .ext.modules.reflect
    # { "ms": 0, "status": "empty" }
-   curl -si https://www.example.com/_sid/sync -H 'Cookie: uid1=AbC%2Fx+y/z==' | grep -i '^x-sharedid-modules\|^set-cookie: uid1'
+   curl -si https://www.example.com/_sid/sync -H 'Cookie: pbjs-unifiedid=%7B%22TDID%22%3A%226f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c%22%7D' | grep -i '^x-sharedid-modules\|^set-cookie: pbjs-unifiedid'
    # x-sharedid-modules: reflect=empty
-   # set-cookie: uid1=AbC%2Fx+y/z==; Max-Age=31536000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure
+   # set-cookie: pbjs-unifiedid=%7B%22TDID%22%3A%226f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c%22%7D; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure
    ```
 
 4. **On the page,** nothing more, if Prebid.js already calls `/_sid/sync` (its `pixelUrl`, with `extend: true`): that call runs the module. Without it, call `/_sid/v1` once per page view, after the scripts that write the cookies have run. See [When it runs](#when-it-runs-_sidsync-and-_sidv1).
@@ -86,7 +86,7 @@ The value is copied **byte for byte**. Percent-encoding, base64 padding (`=`), `
 The cookie it sets:
 
 ```http
-Set-Cookie: uid1=<same value>; Max-Age=31536000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure
+Set-Cookie: pbjs-unifiedid=<same value>; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure
 ```
 
 - **`Max-Age`:** `maxAgeDays` × 86400, refreshed on every call.
@@ -112,23 +112,38 @@ So, for each cookie:
 
 You can check in the browser's developer tools after a `/_sid/sync` or `/_sid/v1` call: there should be one cookie of each name, with the new expiry.
 
-## Make `uid1` sticky and server-set
+## Make Prebid.js's Unified ID sticky and server-set
 
-**The problem.** An ID vendor's script writes `uid1` on your pages with `document.cookie`. In Safari, a cookie written by script lasts at most 7 days, however long the script asked for. A visitor who comes back after 8 days gets a new `uid1`, so they look like a new user to the vendor and to the bidders that use it.
+**The problem.** Prebid.js's [Unified ID module](https://docs.prebid.org/dev-docs/modules/userid-submodules/unified.html) (`unifiedIdSystem`) fetches The Trade Desk's ID and the User ID module stores it with `document.cookie`, in the cookie `storage.name` names (`pbjs-unifiedid` below), with its consent hash in `pbjs-unifiedid_cst`. In Safari, a cookie written by script lasts at most 7 days, however long `storage.expires` asks for. A visitor who comes back after 8 days has no stored ID, so Prebid.js fetches one again, and without The Trade Desk's third-party cookie (which Safari blocks) that's usually a new one: they look like a new user to the bidders that use it.
 
-**The fix.** Have the worker set `uid1` again from your own domain. A cookie set in an HTTP response (a server-set cookie) isn't held to the 7-day cap, provided the worker answers on your site's own IP addresses (see [Troubleshooting](#troubleshooting)).
+> **Relies on a Prebid.js change that hasn't shipped yet.** With current Prebid.js releases, whenever the User ID module calls Unified ID's `getId` again (a consent change, a missing `pbjs-unifiedid_cst` or `pbjs-unifiedid_last`, `refreshInSeconds`), it rewrites `pbjs-unifiedid` from page script, even when the ID hasn't changed, so the cookie is script-set again until the next page view's pixel call (see [How Prebid.js writes it](#how-prebidjs-writes-pbjs-unifiedid)). A fix, so that it writes only the bookkeeping (`_cst`, `_last`) when the fetched ID equals the stored one, is in [prebid/Prebid.js#16367](https://github.com/prebid/Prebid.js/pull/16367) (pending) and lands in a future Prebid.js release. Until then, the steps below keep the cookie server-set between those calls.
 
-1. **Look at the original cookie.** In Chrome or Edge: developer tools, Application, Cookies, your site. In Safari: Develop, Show Web Inspector, Storage, Cookies. Find `uid1` and note:
-   - **Domain:** `.example.com` (with the dot) means it's set for the whole site. Use `"domain": "example.com"`. A host name without the dot (`www.example.com`) means host-only: use `"domain": "host-only"`. Leaving `domain` out gives the cookie `SID_COOKIE_DOMAIN`'s domain.
-   - **HttpOnly:** it won't be ticked, since a script wrote it. Keep `"httpOnly": false`, or the vendor's script can no longer read it.
+**The fix.** Have the worker set both cookies again from your own domain. A cookie set in an HTTP response (a server-set cookie) isn't held to the 7-day cap, provided the worker answers on your site's own IP addresses (see [Troubleshooting](#troubleshooting)). Prebid.js's own pixel call carries them on every page view, so no page code is needed.
+
+1. **Look at the original cookies.** With the Prebid.js configuration below, load a page, then in Chrome or Edge: developer tools, Application, Cookies, your site. In Safari: Develop, Show Web Inspector, Storage, Cookies. Find `pbjs-unifiedid` and note:
+   - **Domain:** the User ID module writes Unified ID's cookies **host-only** (the host name, `www.example.com`, without a leading dot; unlike SharedID, the module has no domain setting). Use `"domain": "host-only"`, so the browser keeps one copy of each, not two (see [Duplicates](#duplicates)). In general, `.example.com` (with the dot) means `"domain": "example.com"`; leaving `domain` out gives the cookie `SID_COOKIE_DOMAIN`'s domain.
+   - **HttpOnly:** it won't be ticked, since a script wrote it. Keep `"httpOnly": false`, or Prebid.js can no longer read it.
    - **Expires:** in Safari, at most 7 days away. That's what you're fixing.
 
-2. **Configure the module** (`wrangler.jsonc`, or the Node.js server's environment):
+   The Prebid.js side, as the [browser tests](../../../e2e/AGENTS.md) run it (with a publisher's own `partner` in place of `url`, which there points at a test stand-in on the same site):
+
+   ```js
+   pbjs.setConfig({
+     userSync: {
+       userIds: [
+         { name: 'sharedId', params: { pixelUrl: '/_sid/sync', extend: true }, storage: { type: 'cookie', name: '_pubcid', expires: 365 } },
+         { name: 'unifiedId', params: { partner: '<your TTD partner ID>' }, storage: { type: 'cookie', name: 'pbjs-unifiedid', expires: 30 } }
+       ]
+     }
+   });
+   ```
+
+2. **Configure the module** (`wrangler.jsonc`, or the Node.js server's environment), with **both** cookies:
 
    ```jsonc
    "vars": {
      "SID_MODULES": "reflect",
-     "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"uid1\",\"maxAgeDays\":365,\"domain\":\"example.com\",\"httpOnly\":false,\"restore\":true}]}}"
+     "SID_MODULE_CONFIG": "{\"reflect\":{\"cookies\":[{\"name\":\"pbjs-unifiedid\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true},{\"name\":\"pbjs-unifiedid_cst\",\"maxAgeDays\":365,\"domain\":\"host-only\",\"httpOnly\":false,\"restore\":true}]}}"
    }
    ```
 
@@ -138,35 +153,44 @@ You can check in the browser's developer tools after a `/_sid/sync` or `/_sid/v1
    {
      "reflect": {
        "cookies": [
-         { "name": "uid1", "maxAgeDays": 365, "domain": "example.com", "httpOnly": false, "restore": true }
+         { "name": "pbjs-unifiedid", "maxAgeDays": 365, "domain": "host-only", "httpOnly": false, "restore": true },
+         { "name": "pbjs-unifiedid_cst", "maxAgeDays": 365, "domain": "host-only", "httpOnly": false, "restore": true }
        ]
      }
    }
    ```
 
    - `maxAgeDays: 365` gives a one-year expiry, refreshed on every call.
-   - `domain` and `httpOnly` match the original, so the browser keeps one `uid1`, not two.
-   - `restore: true` is optional. It saves `uid1` in the [keeper](#the-keeper-cookie), so if Safari has already deleted `uid1` when the visitor comes back, the worker sets the old value again instead of letting the vendor mint a new one. Leave it out if the vendor's own deletion of `uid1` means something (for example, its opt-out).
-   - `"prefer": "backup"` (optional, with `restore`) also puts the saved `uid1` back when the vendor's script already wrote a new one before the worker was called. Add it only if the vendor never changes `uid1` on purpose; see [Which value wins](#which-value-wins-prefer).
+   - `domain` and `httpOnly` match the originals, so the browser keeps one of each, not two.
+   - **Keep `pbjs-unifiedid_cst` too.** The User ID module reads it on every page view, and when it's missing it treats consent as changed: it fetches the ID again and writes `pbjs-unifiedid` from page script (see [How Prebid.js writes it](#how-prebidjs-writes-pbjs-unifiedid)). Left to Safari's 7-day cap, it would undo the fix every week.
+   - `restore: true` is optional. It saves both in the [keeper](#the-keeper-cookie), so if they're deleted, Prebid.js's pixel call sets the old values again. Leave it out if a deletion means something (for example, an opt-out).
+   - Don't set `refreshInSeconds` on `unifiedId` for this: every refresh fetches the ID again and writes it from page script (below). If you do, add `pbjs-unifiedid_last` to the list too.
 
-3. **Let Prebid.js's pixel call carry it.** With `pixelUrl: '/_sid/sync'` and `extend: true` (see [Configure Prebid.js](../../../docs/prebid.md)), Prebid.js calls the worker on page views, and that call reflects `uid1` when the browser has it. If the vendor's script writes `uid1` after Prebid.js's call, the next call picks it up.
+3. **Let Prebid.js's pixel call carry them.** With `pixelUrl: '/_sid/sync'` and `extend: true` (see [Configure Prebid.js](../../../docs/prebid.md)), Prebid.js calls the worker on page views, and that call reflects both cookies when the browser has them. On a first visit the User ID module stores the Unified ID once its fetch has answered, usually after the pixel call, so the next page view's call is the first to carry it.
 
-   **Where the vendor's tag sits matters for `restore`.** Prebid.js makes its pixel call as soon as it loads. If the vendor's tag comes **after** Prebid.js in the page, the pixel call reaches the worker before the tag runs, so a `uid1` Safari deleted comes back with its old value, and the tag then finds it and keeps it. If the vendor's tag comes **before** Prebid.js, it has already minted a new `uid1` by the time the pixel call is made, and with the default `prefer` the browser's new value wins (the keeper saves it from then on). To keep the old value in that case, add `"prefer": "backup"` (only if the vendor never changes `uid1` on purpose), or load the vendor's tag after Prebid.js. The [browser tests](../../../e2e/AGENTS.md) check both orders. Without Prebid.js's pixel call, call `/_sid/v1` from the page, after the vendor's script has written `uid1`:
+4. **Verify.** Load two pages, then in the developer tools:
+   - **Network:** select the second page view's `/_sid/sync` request; if it says "(disk cache)", disable the cache and reload. Its response headers include `Set-Cookie: pbjs-unifiedid=…; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure` and the same for `pbjs-unifiedid_cst`, with the values the request's `Cookie` header carried. With `restore`, there's also `Set-Cookie: _sid_keep=…; …; HttpOnly`.
+   - **Application (Storage in Safari), Cookies:** there's exactly one `pbjs-unifiedid` (two mean `domain` doesn't match; see [Duplicates](#duplicates)), its **Expires** is a year from now (not 7 or 30 days), and its value hasn't changed. The same for `pbjs-unifiedid_cst`. `_sid_keep` is there too, with **HttpOnly** ticked.
+   - In Safari, check again after more than 7 days: the same `pbjs-unifiedid`, still a year away.
 
-   ```js
-   fetch('/_sid/v1', { credentials: 'include' }).catch(() => {});
-   ```
+### How Prebid.js writes `pbjs-unifiedid`
 
-   If you already call it for the payload (the [snippet](../../../docs/prebid.md#module-output-_sidv1) that merges `ortb2` into Prebid.js), that call is enough. With `restore`, a call early in the page also restores `uid1` before the vendor's script reads it; see [the timing caveat](#timing-gtagjs-reads-_ga-when-it-loads) below, which applies to any script.
+What the [browser tests](../../../e2e/AGENTS.md) record (Prebid.js 11.53.0, the same on `master`), with a wrapper around `document.cookie` that logs every write page script makes:
 
-4. **Verify.** Load a page, then in the developer tools:
-   - **Network:** select the `/_sid/sync` (or `/_sid/v1`) request; if it says "(disk cache)", disable the cache and reload. Its response headers include `Set-Cookie: uid1=…; Max-Age=31536000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure`, with the same value the request's `Cookie` header carried. With `restore`, there's also `Set-Cookie: _sid_keep=…; …; HttpOnly`.
-   - **Application (Storage in Safari), Cookies:** there's exactly one `uid1` (two mean `domain` doesn't match where the vendor writes it; see [Duplicates](#duplicates)), its **Expires** is a year from now (not 7 days), and its value hasn't changed. `_sid_keep` is there too, with **HttpOnly** ticked.
-   - In Safari, check again after more than 7 days, or delete `uid1` by hand and reload: `uid1` comes back with the same value.
+- **First visit:** the User ID module writes `pbjs-unifiedid` and `pbjs-unifiedid_cst` from page script (`modules/userId/storage.ts`, `setValueInCookie`), after the Unified ID fetch answers.
+- **Later page views:** it reads the stored ID and, with the same consent, writes nothing: the server-set cookies keep their year. The Unified ID module has no `extendId`, so nothing else runs.
+- **It writes `pbjs-unifiedid` from page script again,** with `storage.expires`, whenever it calls the module's `getId` again (`modules/userId/index.ts`, `populateSubmoduleId`; `storage.ts`, `needsRefresh`):
+  - `pbjs-unifiedid_cst` is missing, or differs from this page view's consent (`consentChanged`): any change to the TC string, GPP, US Privacy or COPPA signal;
+  - `refreshInSeconds` is set and has passed, or `pbjs-unifiedid_last` is missing;
+  - `pbjs-unifiedid` itself is missing (deleted, or capped by Safari before the worker first saw it).
+
+  Its fetch answers after the pixel call, so on that page view its write comes after the worker's `Set-Cookie`, and the cookie is script-set until the next page view's pixel call sets it from the server again. If the visitor doesn't come back within Safari's 7 days, it's lost. With The Trade Desk's real endpoint, the fetch may also return a **different** ID, which then replaces the stored one (with the default `prefer`, the browser's value wins). `restore` doesn't change that: the pixel call restores the old value first, and Prebid.js's later write replaces it.
+
+So keep `pbjs-unifiedid_cst` server-set (above), don't use `refreshInSeconds` with it, and expect a new Unified ID when the visitor's consent changes. The rewrite of an **unchanged** ID goes away with [prebid/Prebid.js#16367](https://github.com/prebid/Prebid.js/pull/16367) (pending), in a future Prebid.js release: the User ID module then writes only `_cst` and `_last` when the fetched ID equals the stored one, so a server-set `pbjs-unifiedid` keeps its expiry (a genuinely new ID is still written).
 
 ## Duplicates
 
-A browser can hold two cookies with the same name, set with different `Domain`s: a host-only `uid1` from a vendor's tag next to the `Domain=.example.com` copy this module sets, say. It sends both, and the `Cookie` header doesn't say which is which. The module reflects the **first** (browsers list the older copy first). Then:
+A browser can hold two cookies with the same name, set with different `Domain`s: a host-only `pbjs-unifiedid` from Prebid.js next to a `Domain=.example.com` copy this module sets when `domain` isn't `host-only`, say. It sends both, and the `Cookie` header doesn't say which is which. The module reflects the **first** (browsers list the older copy first). Then:
 
 - **Same value in every copy:** it also deletes the host-only copy (an empty value, `Max-Age=0`, no `Domain`), which leaves the domain copy alone, so the browser keeps one. This needs the copy it sets to have a domain (the cookie's `domain`, else `SID_COOKIE_DOMAIN`).
 - **Different values:** it deletes neither. The other copy may be the vendor's newer write, such as a rotated ID or its opt-out, and the module never overrides that. Set `domain` to match where the vendor writes the cookie, and the copies stop diverging.
@@ -185,7 +209,7 @@ Safari caps them at 7 days. A visitor who returns after that is counted as a new
 
 ### Configuration
 
-gtag usually sets these cookies on your registrable domain (Domain `.example.com`); check yours in the developer tools as in [step 1 above](#make-uid1-sticky-and-server-set).
+gtag usually sets these cookies on your registrable domain (Domain `.example.com`); check yours in the developer tools as in [step 1 above](#make-prebidjss-unified-id-sticky-and-server-set).
 
 ```json
 {
@@ -302,7 +326,7 @@ A `restore` cookie can be in the request **and** in the keeper with a different 
 | `prefer` | The request carries the cookie and the keeper has another value | Use it for |
 | --- | --- | --- |
 | `"browser"` (default) | The browser's value wins: it's set again and replaces the saved one. | Cookies whose owner may change them on purpose. This is how the keeper has always worked. |
-| `"backup"` | The saved value wins: it's set over the browser's, whatever that is, and stays saved. | Identifiers that should never change once set, like `uid1` in [the example above](#make-uid1-sticky-and-server-set). |
+| `"backup"` | The saved value wins: it's set over the browser's, whatever that is, and stays saved. | Identifiers that should never change once set, like a vendor's ID in [the example above](#make-prebidjss-unified-id-sticky-and-server-set). |
 | `"older"` | Whichever was **created first** wins, read from the creation time in the value. On a tie, or if either value doesn't have the expected format, the browser's value wins, as with `"browser"`. | `_ga` and `_gcl_au`, which carry the time they were minted. |
 
 In every mode, a cookie missing from the request is restored from the keeper, and the browser's value is saved when the keeper has nothing for it. A value that wins is set **byte for byte** with the cookie's configured attributes: the worker compares values, it never changes them. Nothing is restored when the worker may not store the SharedID ([consent](#consent-and-opt-out)), and the keeper is deleted then, as always.
@@ -335,11 +359,11 @@ With `"prefer": "browser"`, the same request gets `_ga=GA1.1.555555555.175000000
 | `"gcl_au"` | `1.<d>.<random>.<seconds>` | `_gcl_au` |
 | `"gcl_aw"` | `GCL.<seconds>.<click ID>`; the time is the ad click's | `_gcl_aw` |
 
-The format comes from the cookie's exact name. For a cookie gtag writes under another name (its `cookie_prefix` setting, such as `site_ga`), set `"format"`. `"prefer": "older"` on any other cookie without `"format"` is a settings error, since there would be nothing to compare. Other cookies, like `uid1` or a UUID, don't carry their creation time; use `"browser"` or `"backup"` for them. The `_ga_<container>` session cookies aren't in the `"ga"` format.
+The format comes from the cookie's exact name. For a cookie gtag writes under another name (its `cookie_prefix` setting, such as `site_ga`), set `"format"`. `"prefer": "older"` on any other cookie without `"format"` is a settings error, since there would be nothing to compare. Other cookies, like `pbjs-unifiedid` or a UUID, don't carry their creation time; use `"browser"` or `"backup"` for them. The `_ga_<container>` session cookies aren't in the `"ga"` format.
 
 ## Response
 
-The module only sets cookies, so it adds nothing to the payload, and its status is `empty` whether or not it reflected anything. With `SID_MODULES=reflect` and a request carrying `uid1`:
+The module only sets cookies, so it adds nothing to the payload, and its status is `empty` whether or not it reflected anything. With `SID_MODULES=reflect` and a request carrying `pbjs-unifiedid`:
 
 ```http
 HTTP/1.1 200 OK
@@ -347,7 +371,7 @@ Content-Type: application/json; charset=utf-8
 Cache-Control: no-store
 Set-Cookie: _pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure
 Set-Cookie: _pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure; HttpOnly
-Set-Cookie: uid1=AbC%2Fx+y/z==; Max-Age=31536000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure
+Set-Cookie: pbjs-unifiedid=%7B%22TDID%22%3A%226f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c%22%7D; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure
 ```
 
 ```json
@@ -389,7 +413,7 @@ Cache-Control: private, max-age=86400
 X-Robots-Tag: noindex
 X-SharedID-Modules: reflect=empty
 X-SharedID-Source: cookie
-Set-Cookie: uid1=AbC123xyz; Max-Age=31536000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure
+Set-Cookie: pbjs-unifiedid=%7B%22TDID%22%3A%226f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c%22%7D; Max-Age=31536000; Expires=…; Path=/; SameSite=Lax; Secure
 Set-Cookie: _ga=GA1.1.1234567890.1700000000; Max-Age=34560000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure
 Set-Cookie: _sid_keep=eyJfZ2EiOiJHQTEuMS4xMjM0NTY3ODkwLjE3MDAwMDAwMDAifQ; Max-Age=34560000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure; HttpOnly
 Set-Cookie: _pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; Max-Age=31536000; Expires=…; Path=/; Domain=.example.com; SameSite=Lax; Secure

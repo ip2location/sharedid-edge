@@ -15,7 +15,7 @@ Set-Cookie: _pubcid_sv=c29cb2ae-769d-42f6-891a-f53cadee823d; Max-Age=31536000; E
 X-SharedID-Source: param
 ```
 
-Modules that only set cookies (`reflect`, `ec`) or report to the [traffic signal](modules.md#the-traffic-signal) (`bot`) also run here, and add their cookies and an `X-SharedID-Modules` header with each one's status. Traffic reports count towards [`SID_SKIP_BOTS`](modules.md#no-sharedid-for-bots), as on `/_sid/v1`; anything else they return is ignored. With `SID_COOKIE_DOMAIN=.example.com`, `SID_MODULES=reflect` configured for `uid1` and for `_ga` with `restore`, and a request carrying `_pubcid`, `uid1` and `_ga`:
+Modules that only set cookies (`reflect`, `ec`) or report to the [traffic signal](modules.md#the-traffic-signal) (`bot`) also run here, and add their cookies and an `X-SharedID-Modules` header with each one's status. Traffic reports count towards [`SID_SKIP_BOTS`](modules.md#no-sharedid-for-bots), as on `/_sid/v1`; anything else they return is ignored. With `SID_COOKIE_DOMAIN=.example.com`, `SID_MODULES=reflect` configured for `pbjs-unifiedid` (host-only) and for `_ga` with `restore`, and a request carrying `_pubcid`, `pbjs-unifiedid` and `_ga`:
 
 ```http
 HTTP/1.1 200 OK
@@ -25,7 +25,7 @@ Content-Type: image/gif
 X-Robots-Tag: noindex
 X-SharedID-Modules: reflect=empty
 X-SharedID-Source: cookie
-Set-Cookie: uid1=AbC123xyz; Max-Age=31536000; Expires=Wed, 10 Nov 2027 21:57:46 GMT; Path=/; Domain=.example.com; SameSite=Lax; Secure
+Set-Cookie: pbjs-unifiedid=%7B%22TDID%22%3A%226f3c2a1e-8b4d-4e9a-b1c7-0d2e5f8a9b3c%22%7D; Max-Age=31536000; Expires=Wed, 10 Nov 2027 21:57:46 GMT; Path=/; SameSite=Lax; Secure
 Set-Cookie: _ga=GA1.1.1234567890.1700000000; Max-Age=34560000; Expires=Wed, 15 Dec 2027 21:57:46 GMT; Path=/; Domain=.example.com; SameSite=Lax; Secure
 Set-Cookie: _sid_keep=eyJfZ2EiOiJHQTEuMS4xMjM0NTY3ODkwLjE3MDAwMDAwMDAifQ; Max-Age=34560000; Expires=Wed, 15 Dec 2027 21:57:46 GMT; Path=/; Domain=.example.com; SameSite=Lax; Secure; HttpOnly
 Set-Cookie: _pubcid=c29cb2ae-769d-42f6-891a-f53cadee823d; Max-Age=31536000; Expires=Wed, 10 Nov 2027 21:57:46 GMT; Path=/; Domain=.example.com; SameSite=Lax; Secure

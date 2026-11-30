@@ -2,8 +2,8 @@ import { defineModule, TCF_COOKIE, type EdgeModule, type ModuleContext, type Mod
 
 /**
  * The `reflect` module re-sets first-party cookies that other scripts on the page wrote with `document.cookie` (such as
- * an ID vendor's `uid1`). Browsers that cap script-written cookies, like Safari at 7 days, don't cap them the same way
- * once they're set by the server, so the same value comes back in `Set-Cookie` with a new lifetime. It's what the
+ * Prebid.js's Unified ID, `pbjs-unifiedid`). Browsers that cap script-written cookies, like Safari at 7 days, don't cap
+ * them the same way once they're set by the server, so the same value comes back in `Set-Cookie` with a new lifetime. It's what the
  * worker does for the SharedID, for cookies the publisher names.
  *
  * Cookies marked `restore` are also saved in one `HttpOnly` keeper cookie, and set again from it when the browser has

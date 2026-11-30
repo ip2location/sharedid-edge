@@ -4,8 +4,6 @@
 <script src="tcf.js"></script>
 <!-- GPP, with ?gpp=<name> only: gpp.js. -->
 <script src="gpp.js"></script>
-<!-- A stand-in ID vendor tag writing uid1, before Prebid.js (see vendor-uid1.js; ?vendor=late runs it after). -->
-<script src="vendor-uid1.js"></script>
 <!-- The results panel a person sees (results.js): before Prebid.js, so it knows whether _pubcid was already there. -->
 <script src="results.js"></script>
 <script>window.pbjs = window.pbjs || { que: [] };</script>
@@ -32,7 +30,19 @@
             new URLSearchParams(location.search).get('pixelCookieDomain') === '1' ? { pixelCookieDomain: true } : {}
           ),
           storage: { type: 'cookie', name: '_pubcid', expires: 365 }
-        }]
+        }].concat(new URLSearchParams(location.search).get('unifiedId') === 'off' ? [] : [{
+          // Prebid.js's Unified ID module, as a publisher configures it, but fetching its ID from tdid.json beside the
+          // page (a fixed test TDID) instead of The Trade Desk: no partner ID, no third-party call. The User ID module
+          // writes it from page script, to pbjs-unifiedid (and pbjs-unifiedid_cst, its consent hash), for 30 days;
+          // SharedID Edge's reflect module sets both again from the server, for a year. ?unifiedIdRefresh=<seconds> adds
+          // refreshInSeconds (and pbjs-unifiedid_last); ?unifiedId=off leaves the module out.
+          name: 'unifiedId',
+          params: { url: location.pathname.replace(/[^/]*$/, '') + 'tdid.json' },
+          storage: Object.assign(
+            { type: 'cookie', name: 'pbjs-unifiedid', expires: 30 },
+            new URLSearchParams(location.search).has('unifiedIdRefresh') ? { refreshInSeconds: Number(new URLSearchParams(location.search).get('unifiedIdRefresh')) } : {}
+          )
+        }])
       }
     });
   });

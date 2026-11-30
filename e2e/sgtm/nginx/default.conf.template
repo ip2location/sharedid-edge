@@ -28,7 +28,7 @@ server {
 
     # The e2e page's scripts and Prebid.js bundle.
     location = /tcf.js { root /srv/e2e; }
-    location = /vendor-uid1.js { root /srv/e2e; }
+    location = /tdid.json { root /srv/e2e; }
     location /prebid/ { root /srv/e2e; }
 
     # The test page.

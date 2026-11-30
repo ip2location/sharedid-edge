@@ -14,8 +14,8 @@
 //     (ortb2.device.ext.traffic), each grey where the module isn't on, and encrypted-ip's eip: well formed, not shown;
 //   - the HttpOnly recovery copy, on demand: "Delete _pubcid" deletes the script-readable cookie, as Safari's cap would,
 //     and asks /_sid/v1 again, which should restore the same id from _pubcid_sv (X-SharedID-Source: recovery);
-//   - the reflect and clickid modules, from cookies alone: uid1 (vendor-uid1.js) server-set for a year and restored
-//     after "Delete uid1 and reload", and a landing page's ?gclid= kept in _sid_gclid. Their controls reload the page,
+//   - the reflect and clickid modules, from cookies alone: Prebid.js's Unified ID, pbjs-unifiedid, server-set for a
+//     year and back after "Delete pbjs-unifiedid and reload", and a landing page's ?gclid= kept in _sid_gclid. Their controls reload the page,
 //     so Prebid.js's pixel call is still the only request.
 //
 // Every check is a row with data-check="<name>" and data-status="pass" | "fail" | "info" | "pending"; the summary is
@@ -108,7 +108,7 @@
     ['recovery', 'The HttpOnly recovery copy'],
     ['modules', 'Edge modules: visitor IP and location'],
     ['id5', 'ID5 ID (server-to-server)'],
-    ['reflect', 'A vendor\u2019s cookie kept by the reflect module'],
+    ['reflect', 'Unified ID (pbjs-unifiedid), kept by the reflect module'],
     ['clickid', 'An ad click ID kept by the clickid module'],
     ['device', 'Device data (the ua module)'],
     ['bot', 'Bot verdict (the bot and ua modules)'],
@@ -528,49 +528,65 @@
     return location.pathname + (query === '' ? '' : '?' + query);
   }
 
-  // reflect: vendor-uid1.js, a stand-in ID vendor's tag, writes uid1 from page script (7 days at most in Safari); the
-  // worker sets it again on Prebid.js's pixel call, for a year, with an HttpOnly backup (_sid_keep). "Delete uid1 and
-  // reload" deletes it and reloads with ?vendor=late, so the vendor tag runs after the pixel call and can't re-mint it
-  // first, and with ?uid1was=<value>, the value the worker should restore from the backup.
+  // reflect: Prebid.js's Unified ID module (unifiedId) stores its ID, from tdid.json beside the page (a fixed test TDID),
+  // in pbjs-unifiedid, from page script (30 days; 7 at most in Safari); the worker sets it, and its consent hash
+  // pbjs-unifiedid_cst, again on Prebid.js's pixel call, for a year, with an HttpOnly backup (_sid_keep). "Delete
+  // pbjs-unifiedid and reload" deletes it and reloads with ?unifiedIdWas=<TDID>: the pixel call restores it from the
+  // backup, and the User ID module, which found none when it started, fetches and writes it again.
+  var UNIFIED_ID = 'pbjs-unifiedid';
+
+  /** The TDID in a pbjs-unifiedid cookie value (URL-encoded JSON, {"TDID":"\u2026"}), or undefined. */
+  function tdidOf(value) {
+    if (value === undefined) return undefined;
+    try {
+      var parsed = JSON.parse(decodeURIComponent(value));
+      return parsed && typeof parsed.TDID === 'string' ? parsed.TDID : undefined;
+    } catch (e) {
+      return undefined;
+    }
+  }
+
   function reflectCheck() {
-    var was = params.get('uid1was');
-    var vendor = params.get('vendor');
-    var expected = was === null ? undefined : encodeURIComponent(was);
-    var restore = button('Delete uid1 and reload', function () {
-      var value = readCookie('uid1');
-      deleteCookie('uid1');
-      location.assign(withParams({ vendor: 'late', uid1was: value === undefined ? null : decodeURIComponent(value) }));
+    var was = params.get('unifiedIdWas');
+    var off = params.get('unifiedId') === 'off';
+    var restore = button('Delete pbjs-unifiedid and reload', function () {
+      var tdid = tdidOf(readCookie(UNIFIED_ID));
+      deleteCookie(UNIFIED_ID);
+      location.assign(withParams({ unifiedIdWas: tdid === undefined ? null : tdid }));
     });
-    restore.id = 'sid-uid1-delete';
-    return wait(function () { return expected === undefined || readCookie('uid1') === expected; }, 2000).then(function () {
-      return storedCookie('uid1');
+    restore.id = 'sid-unifiedid-delete';
+    // On a first visit (or after a deletion), Prebid.js stores the ID once its fetch of tdid.json has answered.
+    return wait(function () { return off || readCookie(UNIFIED_ID) !== undefined; }, 3000).then(function () {
+      return storedCookie(UNIFIED_ID);
     }).then(function (cookie) {
-      var value = readCookie('uid1');
+      var value = readCookie(UNIFIED_ID);
+      var tdid = tdidOf(value);
       var left = daysLeft(cookie);
-      var about = ['A stand-in ID vendor tag (', code('vendor-uid1.js'), ') writes ', code('uid1'),
-        ' from page script, which Safari keeps for 7 days at most. The worker sets it again on Prebid.js\u2019s ',
+      var about = ['Prebid.js\u2019s Unified ID module stores its ID in ', code(UNIFIED_ID), ' (and its consent hash in ',
+        code(UNIFIED_ID + '_cst'), ') from page script, for the 30 days the page asks; Safari keeps such cookies for 7 days at most. The worker sets both again on Prebid.js\u2019s ',
         code(SID + '/sync'), ' call, for a year, with an HttpOnly backup. '];
       var kept = left === undefined
         ? ['This browser doesn\u2019t show cookie expiry to page script (the Cookie Store API' +
           (location.protocol === 'https:' ? '' : ', which needs https') + '); the worker sets it with ', code('Max-Age=31536000'), '. ']
         : ['Your browser will keep it for ' + left + ' days. '];
-      var now = ['Now: ', code('uid1=' + String(value)), '. '];
-      if (value === undefined) {
-        report('reflect', was === null ? 'info' : 'fail', was === null ? 'No uid1 on this page view' : 'uid1 wasn\u2019t restored',
-          about.concat(vendor === 'none' ? ['This page view leaves the vendor tag out (', code('?vendor=none'), ').'] : [el('br'), restore]));
+      var now = ['Its TDID: ', code(String(tdid)), '. '];
+      if (off) {
+        report('reflect', 'info', 'Unified ID: not on this page view', about.concat(['This page view leaves the module out (', code('?unifiedId=off'), ').']));
+      } else if (value === undefined) {
+        report('reflect', was === null ? 'info' : 'fail', was === null ? 'No Unified ID on this page view' : 'pbjs-unifiedid didn\u2019t come back',
+          about.concat(['Prebid.js stored none: consent may rule it out, or its fetch failed. ', el('br'), restore]));
       } else if (was !== null) {
-        var same = value === expected;
-        report('reflect', same ? 'pass' : 'fail', same ? 'The worker restored uid1, with the same value' : 'uid1 wasn\u2019t restored', about.concat([
-          'You deleted ', code('uid1=' + String(expected)), ' and reloaded. ', same
-            ? 'Prebid.js\u2019s pixel call brought it back from the backup, before the vendor tag ran. '
-            : 'The worker didn\u2019t restore it. '
+        var same = tdid === was;
+        report('reflect', same ? 'pass' : 'fail', same ? 'pbjs-unifiedid came back, with the same TDID' : 'pbjs-unifiedid came back with another TDID', about.concat([
+          'You deleted it, with ', code(was), ', and reloaded. The pixel call restored it from the backup; Prebid.js, which found none when it started, fetched it and wrote it again from page script, so for now it\u2019s script-set: the next page view\u2019s pixel call sets it from the server again. '
         ], now, kept, [el('br'), restore]));
       } else if (left !== undefined && left > 300) {
-        report('reflect', 'pass', 'The server keeps uid1 for ' + left + ' days', about.concat(now, kept, [el('br'), restore]));
-      } else if (left !== undefined && left <= 8 && vendor === null) {
-        report('reflect', 'fail', 'uid1 is capped at ' + left + ' days', about.concat(now, kept, ['The worker didn\u2019t set it again.']));
+        report('reflect', 'pass', 'The server keeps pbjs-unifiedid for ' + left + ' days', about.concat(now, kept, [el('br'), restore]));
+      } else if (left !== undefined) {
+        report('reflect', 'info', 'Prebid.js wrote pbjs-unifiedid from page script on this page view', about.concat(now, kept,
+          ['On a first visit, or when its consent changed, Prebid.js writes it after the pixel call; the next page view\u2019s pixel call sets it from the server for a year. ', el('br'), restore]));
       } else {
-        report('reflect', 'info', 'uid1 is here: delete it to see it restored', about.concat(now, kept, [el('br'), restore]));
+        report('reflect', 'info', 'pbjs-unifiedid is here: delete it to see it come back', about.concat(now, kept, [el('br'), restore]));
       }
     });
   }
@@ -581,7 +597,7 @@
     var gclid = params.get('gclid');
     var tryIt = el('a', {
       id: 'sid-gclid-try',
-      href: withParams({ gclid: 'demo-' + Math.random().toString(36).slice(2, 10), uid1was: null }),
+      href: withParams({ gclid: 'demo-' + Math.random().toString(36).slice(2, 10), unifiedIdWas: null }),
       text: 'Try it: reload this page as an ad click\u2019s landing page, with ?gclid=demo-\u2026'
     });
     function clickId(value) { return value === undefined ? undefined : decodeURIComponent(value).replace(/^[0-9]+\./, ''); }
