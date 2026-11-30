@@ -470,7 +470,7 @@ test('Prebid.js\'s own pixel call, with no /v1 fetch, refreshes the Unified ID c
   expect(now['pbjs-unifiedid_cst']?.days).toBeGreaterThan(ONE_YEAR_ISH);
 });
 
-// A finding about Prebid.js (11.53.0, the version e2e/package.json pins), recorded rather than fixed here: whenever the
+// A finding about Prebid.js (11.54.0, the version e2e/package.json pins), recorded rather than fixed here: whenever the
 // User ID module calls the Unified ID module's getId again, it writes pbjs-unifiedid from page script again, and its
 // ajax callback lands after the pixel call's Set-Cookie, so until the next page view the cookie is script-set (30 days,
 // 7 at most in Safari). It calls getId when there's no stored ID, when pbjs-unifiedid_cst is missing or differs from
@@ -484,7 +484,7 @@ for (const [trigger, prepare, path] of [
   ['pbjs-unifiedid itself was deleted (the keeper restores it on the pixel call first)', (context: BrowserContext) => context.clearCookies({ name: 'pbjs-unifiedid' }), '/']
 ] as const) {
   test(`finding: when ${trigger}, Prebid.js writes pbjs-unifiedid from page script again, after the server's Set-Cookie`, async ({ page, context }) => {
-    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.53.0); see docs/verification.md' });
+    test.info().annotations.push({ type: 'finding', description: 'Prebid.js User ID module behaviour (11.54.0); see docs/verification.md' });
     await recordCookieWrites(page, UNIFIED_ID);
     await visitWithUnifiedId(page);
     await visitWithUnifiedId(page); // server-set for a year now
