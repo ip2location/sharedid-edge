@@ -22,7 +22,7 @@
 // --wait retries the first request for up to that many seconds, for a deployment that has just been made.
 import { randomUUID } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { checkClientIp, clientIp, runChecks, type CheckFn, type Payload, v1 as getV1 } from './live-checks.js';
+import { CHROME, checkClientIp, clientIp, runChecks, type CheckFn, type Payload, v1 as getV1 } from './live-checks.js';
 
 const USAGE = 'Usage: check-live-site --site https://<site> --cookie-domain <domain> [--base-path /_sid] [--endpoint https://<upstream endpoint>] [--unlisted https://<unlisted hostname>] [--wait <seconds>]';
 const { values } = parseArgs({
@@ -77,10 +77,13 @@ async function v1(base: string, headers: Record<string, string> = {}): Promise<{
   return getV1(`${base}${sid}/v1`, headers);
 }
 
-/** /_sid/sync as Prebid.js calls it on a first visit, with a fresh ID; whether it set that ID, and on which domain. */
+/**
+ * /_sid/sync as Prebid.js calls it on a first visit, with a fresh ID; whether it set that ID, and on which domain. Sent as
+ * desktop Chrome: with SID_SKIP_BOTS, a client that names itself as a bot (Node.js fetch's `node`) gets no ID.
+ */
 async function sync(base: string, headers: Record<string, string> = {}): Promise<{ status: number; cookies: string[]; domain: string | undefined; setsId: boolean }> {
   const id = randomUUID();
-  const response = await fetch(`${base}${sid}/sync?id=${encodeURIComponent(encodeURIComponent(`pubcid:${id}`))}`, { headers });
+  const response = await fetch(`${base}${sid}/sync?id=${encodeURIComponent(encodeURIComponent(`pubcid:${id}`))}`, { headers: { ...CHROME, ...headers } });
   await response.arrayBuffer();
   const cookies = response.headers.getSetCookie();
   const pubcid = cookies.find(c => c.startsWith(`_pubcid=${id}`));
@@ -138,7 +141,7 @@ async function run(check: CheckFn): Promise<void> {
   if (values.unlisted !== undefined) {
     const unlisted = origin(values.unlisted);
     for (const path of ['v1', 'sync']) {
-      const response = await fetch(`${unlisted}${sid}/${path}`);
+      const response = await fetch(`${unlisted}${sid}/${path}`, { headers: CHROME });
       await response.arrayBuffer();
       const cookies = response.headers.getSetCookie();
       check(`${unlisted}${sid}/${path}, not in SID_HOSTS, answers 404 with no cookie`, response.status === 404 && cookies.length === 0,
